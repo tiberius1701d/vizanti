@@ -2,3 +2,6 @@ __pycache__/
 *.py[cod]
 
 .vscode/*
+
+GAMEPAD_FEATURE_REQUIREMENTS.md
+GAMEPAD_IMPLEMENTATION_SUMMARY.md
