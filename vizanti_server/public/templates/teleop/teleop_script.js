@@ -41,6 +41,11 @@ let active_keybinds = [];
 let keyboard_interval = undefined;
 let new_keybind_listener = undefined;
 
+// Gamepad control
+let gamepad_index = null;
+let gamepad_interval = undefined;
+let gamepad_enabled = false;
+
 function updateColor(color, alpha){
 	const toHex8 = (hex, transparency) => hex + Math.round(transparency * 255).toString(16).padStart(2, '0');
 	const combined_color = toHex8(color, parseFloat(alpha)+0.3);
@@ -140,6 +145,25 @@ specialKeyboardCheckbox.addEventListener('change', function(){
 	updateKeyboardSetup();
 	saveSettings();
 });
+
+// Gamepad control toggle
+const specialGamepadCheckbox = document.getElementById('{uniqueID}_gamepad_control');
+specialGamepadCheckbox.addEventListener('change', function(){
+	if (this.checked) {
+		enableGamepad();
+	} else {
+		disableGamepad();
+	}
+	saveSettings();
+});
+
+// Gamepad deadzone slider
+const gamepadDeadzoneSlider = document.getElementById('{uniqueID}_gamepad_deadzone');
+const gamepadDeadzoneValue = document.getElementById('{uniqueID}_gamepad_deadzone_value');
+gamepadDeadzoneSlider.addEventListener('input', function(){
+	gamepadDeadzoneValue.textContent = this.value;
+});
+gamepadDeadzoneSlider.addEventListener('change', saveSettings);
 
 presetSelectorBox.addEventListener('change', function () {
 
@@ -310,6 +334,10 @@ if (settings.hasOwnProperty('{uniqueID}')) {
 		updateKeyboardSetup();
 	}
 
+	specialGamepadCheckbox.checked = loaded_data.gamepad_control ?? false;
+	gamepadDeadzoneSlider.value = loaded_data.gamepad_deadzone ?? 0.15;
+	gamepadDeadzoneValue.textContent = gamepadDeadzoneSlider.value;
+
 }else{
 	saveSettings();
 }
@@ -344,6 +372,9 @@ function saveSettings() {
 		keyboard_control: specialKeyboardCheckbox.checked,
 
 		keybindings: keybindings,
+
+		gamepad_control: specialGamepadCheckbox.checked,
+		gamepad_deadzone: parseFloat(gamepadDeadzoneSlider.value),
 
 		//deprecated legacy stuff
 		//linear_velocity: parseFloat(linearVelSlider.value),
@@ -926,6 +957,143 @@ function disableKeyboard() {
 
 if(settings['{uniqueID}'].keyboard_control){
 	enableKeyboard();
+}
+
+// --- gamepad control ---
+
+function onGamepadConnected(event) {
+	if (gamepad_index === null) {
+		gamepad_index = event.gamepad.index;
+		setGamepadInterval();
+	}
+}
+
+function onGamepadDisconnected(event) {
+	if (event.gamepad.index !== gamepad_index) return;
+
+	stopGamepadPolling();
+	gamepadStop();
+
+	// Promote another connected gamepad if available
+	gamepad_index = null;
+	const gamepads = navigator.getGamepads();
+	for (let i = 0; i < gamepads.length; i++) {
+		if (gamepads[i]) {
+			gamepad_index = i;
+			setGamepadInterval();
+			break;
+		}
+	}
+}
+
+function gamepadStop() {
+	vert_target = 0;
+	horiz_target = 0;
+	vert_vel = 0;
+	horiz_vel = 0;
+	if (cmdVelPublisher) {
+		publishTwist(0, 0, 0, 0, 0, 0);
+	}
+}
+
+function stopGamepadPolling() {
+	if (gamepad_interval !== undefined) {
+		clearInterval(gamepad_interval);
+		gamepad_interval = undefined;
+	}
+}
+
+function pollGamepad() {
+	const gamepads = navigator.getGamepads();
+	if (gamepad_index === null || !gamepads[gamepad_index]) {
+		return;
+	}
+
+	const gp = gamepads[gamepad_index];
+	const cfg = settings['{uniqueID}'];
+	const deadzone = cfg.gamepad_deadzone ?? 0.15;
+
+	let stick_y = -gp.axes[1]; // push forward = positive
+	let stick_x = gp.axes[0];
+
+	if (Math.abs(stick_y) < deadzone) stick_y = 0;
+	if (Math.abs(stick_x) < deadzone) stick_x = 0;
+
+	vert_target = cfg.vel_vert * stick_y;
+	horiz_target = -cfg.vel_horiz * stick_x;
+
+	if (cfg.ackermann_emulation && vert_target < 0) {
+		horiz_target = -horiz_target;
+	}
+
+	if (stick_y === 0 && stick_x === 0) {
+		if (cfg.instant_stop) {
+			vert_target = 0;
+			horiz_target = 0;
+			vert_vel = 0;
+			horiz_vel = 0;
+			mapAndSend();
+		} else {
+			integrateAcceleration();
+			if (Math.abs(vert_vel) < 0.005 && Math.abs(horiz_vel) < 0.005) {
+				vert_vel = 0;
+				horiz_vel = 0;
+			}
+			mapAndSend();
+		}
+		return;
+	}
+
+	integrateAcceleration();
+	mapAndSend();
+}
+
+function setGamepadInterval() {
+	if (gamepad_interval !== undefined) return;
+	gamepad_interval = setInterval(pollGamepad, 1000 / 20); // 20 Hz
+}
+
+function enableGamepad() {
+	if (gamepad_enabled) return;
+	gamepad_enabled = true;
+
+	window.addEventListener('gamepadconnected', onGamepadConnected);
+	window.addEventListener('gamepaddisconnected', onGamepadDisconnected);
+
+	const gamepads = navigator.getGamepads();
+	for (let i = 0; i < gamepads.length; i++) {
+		if (gamepads[i]) {
+			gamepad_index = i;
+			setGamepadInterval();
+			break;
+		}
+	}
+
+	updateGamepadSection();
+}
+
+function disableGamepad() {
+	if (!gamepad_enabled) return;
+	gamepad_enabled = false;
+
+	window.removeEventListener('gamepadconnected', onGamepadConnected);
+	window.removeEventListener('gamepaddisconnected', onGamepadDisconnected);
+	stopGamepadPolling();
+	gamepadStop();
+	gamepad_index = null;
+
+	updateGamepadSection();
+}
+
+function updateGamepadSection() {
+	document.getElementById('{uniqueID}_gamepad_deadzone_section').style.display =
+		gamepad_enabled ? 'block' : 'none';
+}
+
+if(specialGamepadCheckbox.checked){
+	enableGamepad();
+} else {
+	updateGamepadSection();
 }
 
 console.log("Teleop Widget Loaded {uniqueID}")

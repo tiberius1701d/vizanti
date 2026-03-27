@@ -4,7 +4,9 @@
 
 Vizanti is a web-based visualization and control tool developed for more convenient operation of outdoor robots running the Robot Operating System (ROS). The application attempts to replicate RViz's orthographic 2D view as closely as possible with a smartphone friendly interface. The second goal is to allow planning and executing movement and mission commands, i.e. goals and waypoints, with custom buttons and parameter reconfigure.
 
-<img src="vizanti_server/public/assets/icon/preview.jpg" alt=""/> 
+<img src="vizanti_server/public/assets/icon/preview.jpg" alt=""/>
+
+> **Fork note:** This fork adds [Gamepad Control](#gamepad-control) to the Teleop widget — drive your robot with an Xbox, PlayStation, or any standard USB/Bluetooth controller directly from the browser. No extra dependencies or build steps required.
 
 ## Installation
 
@@ -78,6 +80,54 @@ Or with Docker (set env vars directly if they need to be different):
 ```bash
 docker run --rm -it --net=host --name vizanti-ros2 -e ROS_DOMAIN_ID=$ROS_DOMAIN_ID -e RMW_IMPLEMENTATION=$RMW_IMPLEMENTATION -e USE_RWS=true -v /dev/shm:/dev/shm vizanti:2.0
 ```
+
+----
+
+## Gamepad Control
+
+The Teleop Joystick widget supports physical game controllers via the browser's standard [Gamepad API](https://developer.mozilla.org/en-US/docs/Web/API/Gamepad_API/Using_the_Gamepad_API). No additional software or drivers are needed beyond what your OS already provides.
+
+### Supported Controllers
+
+Any controller recognized by the browser's standard gamepad mapping works, including:
+
+- Xbox (360, One, Series X|S) — USB or Bluetooth
+- PlayStation (DualShock 4, DualSense) — USB or Bluetooth
+- Generic USB/Bluetooth gamepads with standard mapping
+
+### Setup
+
+1. Connect your controller to the machine running the browser (USB or Bluetooth).
+2. Open Vizanti and add a **Teleop Joystick** widget (or open an existing one).
+3. Open widget settings (gear icon) and enable **Gamepad Control**.
+4. Press a button or move a stick on the controller so the browser registers it.
+
+### Controls
+
+| Input | Action |
+|---|---|
+| Left stick up/down | Forward / backward (`linear.x`) |
+| Left stick left/right | Turn left / right (`angular.z`) |
+
+Stick input is scaled by the widget's existing **Max Velocity** sliders for each axis. The **Ackermann emulation** and **Instant stop** settings apply to gamepad input as well.
+
+### Deadzone
+
+The **Gamepad Deadzone** slider (in widget settings, below the checkbox) filters out small unintentional stick drift. The default of 0.15 works well for most controllers. Increase it if your controller drifts; decrease it if you need finer control near center.
+
+### Troubleshooting
+
+If the controller doesn't respond, try pressing a button or moving a stick while the Vizanti tab has focus. Some browsers require a user interaction before exposing the gamepad. You can verify detection in the browser console (F12) — look for `gamepadconnected` events.
+
+### Browser Compatibility
+
+- **Chrome / Edge:** Full support
+- **Firefox:** Full support
+- **Safari:** Limited gamepad support
+
+### Coexistence with Other Inputs
+
+Gamepad, keyboard, and touch joystick inputs can all be enabled simultaneously. The most recent input source drives the published Twist message.
 
 ----
 
